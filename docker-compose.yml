@@ -1,0 +1,266 @@
+version: '3.8'
+
+networks:
+  osint_network:
+    driver: bridge
+
+services:
+  # ==========================================
+  # Infrastructure Services
+  # ==========================================
+  rabbitmq:
+    image: rabbitmq:3-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    networks:
+      - osint_network
+    healthcheck:
+      test: [ "CMD", "rabbitmq-diagnostics", "-q", "ping" ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    ports:
+      - "16686:16686" # UI
+      - "6831:6831/udp" # Thrift
+      - "4317:4317" # OTLP gRPC
+      - "4318:4318" # OTLP HTTP
+    networks:
+      - osint_network
+
+  redis:
+    image: redis:alpine
+    ports:
+      - "6379:6379"
+    networks:
+      - osint_network
+
+  neo4j:
+    image: neo4j:latest
+    ports:
+      - "7474:7474" # HTTP
+      - "7687:7687" # Bolt
+    environment:
+      - NEO4J_AUTH=none
+    networks:
+      - osint_network
+
+  # ==========================================
+  # Application Services
+  # ==========================================
+
+  orchestrator_service:
+    build:
+      context: ./orchestrator_service
+      dockerfile: ../Dockerfile
+    command: uvicorn orchestrator_service:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./orchestrator_service:/app
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - JAEGER_HOST=jaeger
+    networks:
+      - osint_network
+    depends_on:
+      - rabbitmq
+      - jaeger
+
+  workspace_service:
+    build:
+      context: ./workspace_service
+      dockerfile: ../Dockerfile
+    command: uvicorn workspace_service:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8005:8000"
+    volumes:
+      - ./workspace_service:/app
+    environment:
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq/
+      - JAEGER_HOST=jaeger
+      - GRAPH_SERVICE_URL=http://graph_service:8000/graph
+    networks:
+      - osint_network
+    depends_on:
+      - rabbitmq
+      - jaeger
+
+  text_service:
+    build:
+      context: ./text_service
+      dockerfile: ../Dockerfile
+    command: uvicorn text_service:app --host 0.0.0.0 --port 8000
+    volumes:
+      - ./text_service:/app
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - JAEGER_HOST=jaeger
+    networks:
+      - osint_network
+    depends_on:
+      - rabbitmq
+
+  image_service:
+    build:
+      context: ./image_service
+      dockerfile: ../Dockerfile
+    command: uvicorn image_service:app --host 0.0.0.0 --port 8000
+    volumes:
+      - ./image_service:/app
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - JAEGER_HOST=jaeger
+    networks:
+      - osint_network
+    depends_on:
+      - rabbitmq
+
+  video_analysis_service:
+    build:
+      context: ./video_analysis_service
+      dockerfile: ../Dockerfile
+    command: uvicorn video_analysis_service:app --host 0.0.0.0 --port 8000
+    volumes:
+      - ./video_analysis_service:/app
+    environment:
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq/
+      - JAEGER_HOST=jaeger
+    networks:
+      - osint_network
+    depends_on:
+      - rabbitmq
+
+  audio_analysis_service:
+    build:
+      context: ./audio_analysis_service
+      dockerfile: ../Dockerfile
+    command: uvicorn audio_analysis_service:app --host 0.0.0.0 --port 8000
+    volumes:
+      - ./audio_analysis_service:/app
+    environment:
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq/
+      - JAEGER_HOST=jaeger
+    networks:
+      - osint_network
+    depends_on:
+      - rabbitmq
+
+  ocr_service:
+    build:
+      context: ./ocr_service
+      dockerfile: ../Dockerfile
+    command: uvicorn ocr_service:app --host 0.0.0.0 --port 8000
+    volumes:
+      - ./ocr_service:/app
+    environment:
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq/
+      - JAEGER_HOST=jaeger
+    networks:
+      - osint_network
+    depends_on:
+      - rabbitmq
+
+  data_collection_service:
+    build:
+      context: ./data_collection_service
+      dockerfile: ../Dockerfile
+    command: uvicorn data_collection_service:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8002:8000"
+    volumes:
+      - ./data_collection_service:/app
+    environment:
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq/
+      - JAEGER_HOST=jaeger
+    networks:
+      - osint_network
+    depends_on:
+      - rabbitmq
+
+  search_service:
+    build:
+      context: ./search_service
+      dockerfile: ../Dockerfile
+    command: uvicorn search_service:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8003:8000" # Exposed as requested in walkthrough
+    volumes:
+      - ./search_service:/app
+    environment:
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq/
+      - JAEGER_HOST=jaeger
+    networks:
+      - osint_network
+    depends_on:
+      - rabbitmq
+
+  graph_service:
+    build:
+      context: ./graph_service
+      dockerfile: ../Dockerfile
+    command: uvicorn graph_service:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8006:8000"
+    volumes:
+      - ./graph_service:/app
+    environment:
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq/
+      - JAEGER_HOST=jaeger
+    networks:
+      - osint_network
+    depends_on:
+      - rabbitmq
+
+  user_service:
+    build:
+      context: ./user_service
+      dockerfile: ../Dockerfile
+    command: uvicorn user_service:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8008:8000"
+    volumes:
+      - ./user_service:/app
+    environment:
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq/
+      - JAEGER_HOST=jaeger
+    networks:
+      - osint_network
+    depends_on:
+      - rabbitmq
+
+  collaboration_service:
+    build:
+      context: ./collaboration_service
+      dockerfile: ../Dockerfile
+    command: uvicorn collaboration_service:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8007:8000"
+    volumes:
+      - ./collaboration_service:/app
+    environment:
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq/
+      - JAEGER_HOST=jaeger
+    networks:
+      - osint_network
+    depends_on:
+      - rabbitmq
+
+  notification_service:
+    build:
+      context: ./notification_service
+      dockerfile: ../Dockerfile
+    command: uvicorn notification_service:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8009:8000"
+    volumes:
+      - ./notification_service:/app
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+    networks:
+      - osint_network
+    depends_on:
+      - rabbitmq
